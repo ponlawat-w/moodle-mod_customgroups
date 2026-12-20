@@ -157,21 +157,21 @@ if (is_null($groupid)) {
         throw new \core\exception\moodle_exception('groupnotfound', 'mod_customgroups');
     }
     $joinedgroupid = customgroups_getjoinedgroupid($moduleinstance->id);
-    $joins = $DB->get_records('customgroups_joins', ['groupid' => $group->id]);
+    $members = customgroups_getmembers($group->id);
     $users = [];
-    foreach ($joins as $join) {
+    foreach ($members as $member) {
         $users[] = [
-            'url' => new \core\url('/user/view.php', ['id' => $join->userid, 'course' => $course->id]),
-            'name' => fullname($DB->get_record('user', ['id' => $join->userid], '*', MUST_EXIST)),
-            'owner' => $join->userid == $group->userid,
+            'url' => new \core\url('/user/view.php', ['id' => $member->userid, 'course' => $course->id]),
+            'name' => fullname($member),
+            'owner' => $member->userid == $group->userid,
         ];
     }
-    $joinscount = count($joins);
+    $joinscount = count($members);
     $countries = null;
     $countpercountries = [];
     if ($moduleinstance->maxmemberspercountry) {
         $countries = [];
-        $countpercountries = customgroups_getmemberscountbycountry($group->id);
+        $countpercountries = customgroups_getmemberscountbycountry($members);
         foreach ($countpercountries as $country => $count) {
             $countries[] = [
                 'name' => customgroups_getcountryname($country),

@@ -650,6 +650,31 @@ function customgroups_joingroup($groupid, $modcontext, $userid = 0) {
 }
 
 /**
+ * Join the current user to a group, only if module conditions still allow it once the lock is acquired
+ * Nothing changes if the user is already in the group, e.g. when the join button is clicked twice
+ *
+ * @param int $groupid
+ * @param int $instanceid
+ * @param \core\context\module $modcontext
+ * @return void
+ */
+function customgroups_joingroupifallowed($groupid, $instanceid, $modcontext) {
+    customgroups_runwhileactive($instanceid, function ($instance) use ($groupid, $modcontext) {
+        global $DB;
+        if (!$DB->record_exists('customgroups_groups', ['id' => $groupid, 'module' => $instance->id])) {
+            throw new \core\exception\moodle_exception('groupnotfound', 'mod_customgroups');
+        }
+        if (customgroups_getjoinedgroupid($instance->id) == $groupid) {
+            return;
+        }
+        if (!customgroups_canjoingroup($groupid, $instance, $modcontext)) {
+            throw new \core\exception\moodle_exception('cannotjoingroup', 'mod_customgroups');
+        }
+        customgroups_joingroup($groupid, $modcontext);
+    });
+}
+
+/**
  * Leave user from a group
  *
  * @param int $groupid
@@ -665,6 +690,23 @@ function customgroups_leavegroup($groupid, $modcontext, $userid = 0) {
     $event = \mod_customgroups\event\group_left::createfromid($groupid, $userid, $modcontext);
     $DB->delete_records('customgroups_joins', ['groupid' => $groupid, 'userid' => $userid]);
     $event->trigger();
+}
+
+/**
+ * Remove the current user from a group
+ * Nothing changes if the user is not in the group, e.g. when the leave button is clicked twice
+ *
+ * @param int $groupid
+ * @param int $instanceid
+ * @param \core\context\module $modcontext
+ * @return void
+ */
+function customgroups_leavegroupifjoined($groupid, $instanceid, $modcontext) {
+    customgroups_runwhileactive($instanceid, function ($instance) use ($groupid, $modcontext) {
+        if (customgroups_getjoinedgroupid($instance->id) == $groupid) {
+            customgroups_leavegroup($groupid, $modcontext);
+        }
+    });
 }
 
 /**
@@ -819,30 +861,35 @@ function customgroups_getcountryname($country) {
 }
 
 /**
- * Get members count by country of a group
+ * Get members of a group in the order they joined, with the fields needed for their names and countries
  *
  * @param int $groupid
- * @return array with key being country and value being count
+ * @return stdClass[] with fields userid, country and all user name fields, indexed by join ID
  */
-function customgroups_getmemberscountbycountry($groupid) {
+function customgroups_getmembers($groupid) {
     global $DB;
-    $results = [];
-    $joinedusers = $DB->get_records_sql(
+    $namefields = \core_user\fields::for_name()->get_sql('u')->selects;
+    return $DB->get_records_sql(
         <<<SQL
-            SELECT u.id, u.country
+            SELECT j.id, j.userid, u.country {$namefields}
             FROM {customgroups_joins} j
                 JOIN {user} u ON j.userid = u.id
             WHERE j.groupid = ?
-            ORDER BY u.country ASC
+            ORDER BY j.id ASC
         SQL,
         [$groupid]
     );
-    foreach ($joinedusers as $joineduser) {
-        if (!isset($results[$joineduser->country])) {
-            $results[$joineduser->country] = 0;
-        }
-        $results[$joineduser->country]++;
-    }
+}
+
+/**
+ * Get members count by country
+ *
+ * @param stdClass[] $members Members from customgroups_getmembers()
+ * @return array with key being country and value being count, sorted by country
+ */
+function customgroups_getmemberscountbycountry(array $members) {
+    $results = array_count_values(array_column($members, 'country'));
+    ksort($results);
     return $results;
 }
 

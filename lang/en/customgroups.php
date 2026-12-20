@@ -131,5 +131,4 @@ $string['status_full'] = 'Full';
 $string['status_joined'] = 'Joined';
 $string['status_remaining'] = '{$a} remaining';
 $string['timelinesettings'] = 'Timeline Settings';
-$string['usernotingroup'] = 'The user is not in this group.';
 $string['viewgroups'] = 'View Groups';
