@@ -35,8 +35,10 @@ class restore_customgroups_activity_structure_step extends restore_activity_stru
 
         $paths = [];
         $paths[] = new restore_path_element('customgroups', '/activity/customgroups');
-        $paths[] = new restore_path_element('group', '/activity/customgroups/groups/group');
-        $paths[] = new restore_path_element('join', '/activity/customgroups/groups/group/joins/join');
+        if ($this->get_setting_value('userinfo')) {
+            $paths[] = new restore_path_element('customgroups_group', '/activity/customgroups/groups/group');
+            $paths[] = new restore_path_element('customgroups_join', '/activity/customgroups/groups/group/joins/join');
+        }
 
         // Return the paths wrapped into standard activity structure.
         return $this->prepare_activity_structure($paths);
@@ -52,6 +54,11 @@ class restore_customgroups_activity_structure_step extends restore_activity_stru
 
         $data = (object)$data;
         $data->course = $this->get_courseid();
+        $data->timedeactivated = $this->apply_date_offset($data->timedeactivated);
+        $data->defaultgrouping = $this->get_mappingid('grouping', $data->defaultgrouping, 0);
+        if (!$this->get_setting_value('userinfo')) {
+            $data->applied = 0;
+        }
 
         // Insert the customgroups record.
         $newitemid = $DB->insert_record('customgroups', $data);
@@ -65,7 +72,7 @@ class restore_customgroups_activity_structure_step extends restore_activity_stru
      * @param array $data The data in object form
      * @return void
      */
-    protected function process_group($data) {
+    protected function process_customgroups_group($data) {
         global $DB;
 
         $data = (object)$data;
@@ -76,7 +83,7 @@ class restore_customgroups_activity_structure_step extends restore_activity_stru
         $data->userid = $this->get_mappingid('user', $data->userid);
 
         $newitemid = $DB->insert_record('customgroups_groups', $data);
-        $this->set_mapping('group', $oldid, $newitemid, true);
+        $this->set_mapping('customgroups_group', $oldid, $newitemid, true);
     }
 
     /**
@@ -85,20 +92,24 @@ class restore_customgroups_activity_structure_step extends restore_activity_stru
      * @param array $data The data in object form
      * @return void
      */
-    protected function process_join($data) {
+    protected function process_customgroups_join($data) {
         global $DB;
 
         $data = (object)$data;
-        $data->groupid = $this->get_new_parentid('group');
+        $oldid = $data->id;
+
+        $data->groupid = $this->get_new_parentid('customgroups_group');
         $data->userid = $this->get_mappingid('user', $data->userid);
 
-        $DB->insert_record('customgroups_joins', $data);
+        $newitemid = $DB->insert_record('customgroups_joins', $data);
+        $this->set_mapping('customgroups_join', $oldid, $newitemid);
     }
 
     /**
      * Actions to be executed after the restore is complete
      */
     protected function after_execute() {
-        $this->add_related_files('mod_customgroups', 'groupimages', 'group');
+        $this->add_related_files('mod_customgroups', 'intro', null);
+        $this->add_related_files('mod_customgroups', 'groupimages', 'customgroups_group');
     }
 }

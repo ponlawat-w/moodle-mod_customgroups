@@ -74,4 +74,13 @@ class group_applied extends \core\event\base {
             'objectid' => $instanceid,
         ]);
     }
+
+    /**
+     * Get object ID mapping for backup and restore
+     *
+     * @return array
+     */
+    public static function get_objectid_mapping() {
+        return ['db' => 'customgroups', 'restore' => 'customgroups'];
+    }
 }

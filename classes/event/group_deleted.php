@@ -64,4 +64,13 @@ class group_deleted extends \core\event\base {
             'objectid' => $id,
         ]);
     }
+
+    /**
+     * Get object ID mapping for backup and restore
+     *
+     * @return array
+     */
+    public static function get_objectid_mapping() {
+        return ['db' => 'customgroups_groups', 'restore' => 'customgroups_group'];
+    }
 }
