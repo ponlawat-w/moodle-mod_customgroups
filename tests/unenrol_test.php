@@ -35,6 +35,7 @@ require_once($CFG->dirroot . '/course/lib.php');
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_customgroups\event\group_left::class)]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_removeunenrolleduser')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_removeuserfrominstance')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_getusergroups')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_deletegroupifabandoned')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_leavegroupifjoined')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_countnotenrolledmembers')]
@@ -110,13 +111,20 @@ final class unenrol_test extends \advanced_testcase {
      * @param int $groupid
      * @param int $ownerid 0 for no owner
      * @param int[] $memberids
+     * @param bool $hasimage
      * @return void
      */
-    private function assert_group(\stdClass $instance, int $groupid, int $ownerid, array $memberids): void {
+    private function assert_group(
+        \stdClass $instance,
+        int $groupid,
+        int $ownerid,
+        array $memberids,
+        bool $hasimage = true
+    ): void {
         global $DB;
         $this->assertEquals($ownerid, $DB->get_field('customgroups_groups', 'userid', ['id' => $groupid], MUST_EXIST));
         $this->assertEquals($memberids, array_values(array_column(customgroups_getmembers($groupid), 'userid')));
-        $this->assertTrue($this->has_image($instance, $groupid));
+        $this->assertSame($hasimage, $this->has_image($instance, $groupid));
     }
 
     /**
@@ -218,7 +226,7 @@ final class unenrol_test extends \advanced_testcase {
 
         delete_user(\core_user::get_user($owner));
         $this->assert_group($appliedinstance, $groupids[2], $owner, [$owner, $member]);
-        $this->assert_group($otherinstance, $groupids[3], 0, [$member]);
+        $this->assert_group($otherinstance, $groupids[3], 0, [$member], false);
     }
 
     /**

@@ -741,6 +741,28 @@ function customgroups_removeunenrolleduser($userid, $courseid = 0) {
 }
 
 /**
+ * Get groups in a module instance that a user owns or is a member of
+ *
+ * @param int $instanceid
+ * @param int $userid
+ * @return stdClass[] with fields id, userid (owner) and joinscount (more than zero if the user is a member)
+ */
+function customgroups_getusergroups($instanceid, $userid) {
+    global $DB;
+    return $DB->get_records_sql(
+        <<<SQL
+            SELECT g.id, g.userid, COUNT(j.id) joinscount
+            FROM {customgroups_groups} g
+                LEFT JOIN {customgroups_joins} j ON j.groupid = g.id AND j.userid = :memberid
+            WHERE g.module = :module
+            GROUP BY g.id, g.userid
+            HAVING g.userid = :ownerid OR COUNT(j.id) > 0
+        SQL,
+        ['memberid' => $userid, 'module' => $instanceid, 'ownerid' => $userid]
+    );
+}
+
+/**
  * Remove a user from groups in a module instance
  * Groups created by the user are kept without an owner for the other members, or deleted if there are none
  * THIS FUNCTION DOES NOT CHECK WHETHER MODULE IS APPLIED OR NOT
@@ -753,18 +775,7 @@ function customgroups_removeuserfrominstance($instance, $userid) {
     global $DB;
     $cm = get_coursemodule_from_instance('customgroups', $instance->id, $instance->course, false, MUST_EXIST);
     $modcontext = \core\context\module::instance($cm->id);
-    $groups = $DB->get_records_sql(
-        <<<SQL
-            SELECT g.id, g.userid, COUNT(j.id) joinscount
-            FROM {customgroups_groups} g
-                LEFT JOIN {customgroups_joins} j ON j.groupid = g.id AND j.userid = :memberid
-            WHERE g.module = :module
-            GROUP BY g.id, g.userid
-            HAVING g.userid = :ownerid OR COUNT(j.id) > 0
-        SQL,
-        ['memberid' => $userid, 'module' => $instance->id, 'ownerid' => $userid]
-    );
-    foreach ($groups as $group) {
+    foreach (customgroups_getusergroups($instance->id, $userid) as $group) {
         if ($group->joinscount) {
             customgroups_leavegroup($group->id, $modcontext, $userid);
         }
@@ -773,6 +784,43 @@ function customgroups_removeuserfrominstance($instance, $userid) {
         }
         customgroups_deletegroupifabandoned($group->id, $modcontext);
     }
+}
+
+/**
+ * Clear descriptions and images of groups owned by a user, only in module instances that are not applied yet
+ *
+ * @param int $userid
+ * @return void
+ */
+function customgroups_clearownedgroups($userid) {
+    global $DB;
+    $groups = $DB->get_records_sql(
+        <<<SQL
+            SELECT g.id, cm.id cmid
+            FROM {customgroups_groups} g
+                JOIN {customgroups} c ON c.id = g.module
+                JOIN {modules} m ON m.name = 'customgroups'
+                JOIN {course_modules} cm ON cm.module = m.id AND cm.instance = c.id
+            WHERE g.userid = ? AND c.applied = 0
+        SQL,
+        [$userid]
+    );
+    foreach ($groups as $group) {
+        customgroups_cleargroupcontent($group->id, \core\context\module::instance($group->cmid));
+    }
+}
+
+/**
+ * Clear the description and the image of a group
+ *
+ * @param int $groupid
+ * @param \core\context\module $modcontext
+ * @return void
+ */
+function customgroups_cleargroupcontent($groupid, $modcontext) {
+    global $DB;
+    customgroups_deleteexistingimages($modcontext, $groupid);
+    $DB->set_field('customgroups_groups', 'description', '', ['id' => $groupid]);
 }
 
 /**
