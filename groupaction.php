@@ -38,6 +38,7 @@ $course = $DB->get_record('course', ['id' => $moduleinstance->course], '*', MUST
 $cm = get_coursemodule_from_instance('customgroups', $moduleinstance->id, $course->id, false, MUST_EXIST);
 
 require_login($course, true, $cm);
+require_sesskey();
 
 if (!customgroups_isactive($moduleinstance)) {
     throw new \core\exception\moodle_exception('modulenotactive', 'mod_customgroups');
@@ -47,7 +48,10 @@ if (!customgroups_isactive($moduleinstance)) {
 $modulecontext = \core\context\module::instance($cm->id);
 require_capability('mod/customgroups:joingroup', $modulecontext);
 
-$redirecturl = new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id, 'g' => $group->id]);
+$redirecturl = new \core\url(
+    '/mod/customgroups/view.php',
+    ['instance' => $moduleinstance->id, 'g' => $group->id] + customgroups_getlistparams()
+);
 
 if ($action == 'join') {
     if (!customgroups_canjoingroup($group->id, $moduleinstance, $modulecontext)) {

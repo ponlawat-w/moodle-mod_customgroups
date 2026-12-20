@@ -29,6 +29,9 @@ require_once(__DIR__ . '/../../group/lib.php');
 /** Ratio of members to capacity from which a group is considered nearly full */
 define('CUSTOMGROUPS_NEARLYFULL_RATIO', 0.75);
 
+/** Default number of groups per page in groups list */
+define('CUSTOMGROUPS_DEFAULT_PERPAGE', 20);
+
 /**
  * Return if the plugin supports $feature.
  *
@@ -265,6 +268,133 @@ function customgroups_islimitreached($instance, $joinscount, $countrycount) {
 }
 
 /**
+ * Get parameters of groups list from the current request, to be kept in links that lead back to the list
+ *
+ * @return array with keys being URL parameter names, parameters with default values are omitted
+ */
+function customgroups_getlistparams() {
+    $params = [
+        'joinable' => optional_param('joinable', 0, PARAM_BOOL),
+        'minmembersnotmet' => optional_param('minmembersnotmet', 0, PARAM_BOOL),
+        'page' => max(0, optional_param('page', 0, PARAM_INT)),
+    ];
+    $perpage = max(1, optional_param('perpage', CUSTOMGROUPS_DEFAULT_PERPAGE, PARAM_INT));
+    if ($perpage != CUSTOMGROUPS_DEFAULT_PERPAGE) {
+        $params['perpage'] = $perpage;
+    }
+    return array_filter($params);
+}
+
+/**
+ * Get filters of groups list for the current user, filters that are not available are disabled and never checked
+ *
+ * @param \stdClass $instance
+ * @param bool $canjoin True if the instance is active and the current user has capability to join groups
+ * @param int|null $joinedgroupid Group ID the current user has joined in the instance
+ * @param array $listparams Parameters from customgroups_getlistparams()
+ * @return array of arrays with keys name, label, checked, disabled and message, indexed by filter name
+ */
+function customgroups_getfilters($instance, $canjoin, $joinedgroupid, array $listparams) {
+    $joinablemessage = null;
+    if ($joinedgroupid) {
+        $joinablemessage = get_string('filter_alreadyjoined', 'mod_customgroups');
+    } else if (!$canjoin) {
+        $joinablemessage = get_string('filter_joiningdisabled', 'mod_customgroups');
+    }
+    $messages = [
+        'joinable' => $joinablemessage,
+        'minmembersnotmet' => $instance->minmembers ? null : get_string('filter_nominmembers', 'mod_customgroups'),
+    ];
+    $filters = [];
+    foreach ($messages as $name => $message) {
+        $filters[$name] = [
+            'name' => $name,
+            'label' => get_string("filter_{$name}", 'mod_customgroups'),
+            'checked' => is_null($message) && !empty($listparams[$name]),
+            'disabled' => !is_null($message),
+            'message' => $message,
+        ];
+    }
+    return $filters;
+}
+
+/**
+ * Get a page of groups list for the current user
+ * Joined group comes first; otherwise joinable groups come first, under the same conditions as customgroups_canjoingroup
+ *
+ * @param \stdClass $instance
+ * @param bool $canjoin True if the instance is active and the current user has capability to join groups
+ * @param int|null $joinedgroupid Group ID the current user has joined in the instance
+ * @param array $filters Filters from customgroups_getfilters()
+ * @param int $page
+ * @param int $perpage
+ * @return array [groups with fields id, name, joinscount and countrycount, total number of groups matching the filters]
+ */
+function customgroups_getgroupslist($instance, $canjoin, $joinedgroupid, array $filters, $page, $perpage) {
+    global $DB, $USER;
+
+    $params = ['module' => $instance->id];
+    $countryjoinsql = '';
+    $countrycountsql = '0';
+    if ($instance->maxmemberspercountry) {
+        $countryjoinsql = 'LEFT JOIN {user} u ON j.userid = u.id AND u.country = :country';
+        $countrycountsql = 'COUNT(u.id)';
+        $params['country'] = $USER->country;
+    }
+
+    $joinableconditions = [];
+    $joinableparams = [];
+    if ($instance->maxmembers) {
+        $joinableconditions[] = 'COUNT(j.id) < :maxmembers';
+        $joinableparams['maxmembers'] = $instance->maxmembers;
+    }
+    if ($instance->maxmemberspercountry) {
+        $joinableconditions[] = "{$countrycountsql} < :maxmemberspercountry";
+        $joinableparams['maxmemberspercountry'] = $instance->maxmemberspercountry;
+    }
+
+    $havingconditions = [];
+    if ($filters['joinable']['checked']) {
+        $havingconditions = $joinableconditions;
+        $params += $joinableparams;
+    }
+    if ($filters['minmembersnotmet']['checked']) {
+        $havingconditions[] = 'COUNT(j.id) < :minmembers';
+        $params['minmembers'] = $instance->minmembers;
+    }
+    $havingsql = $havingconditions ? 'HAVING ' . implode(' AND ', $havingconditions) : '';
+
+    $sorts = ['COUNT(j.id) ASC', 'g.name ASC', 'g.id ASC'];
+    $sortparams = [];
+    if ($joinedgroupid) {
+        array_unshift($sorts, 'CASE WHEN g.id = :joinedgroupid THEN 0 ELSE 1 END');
+        $sortparams['joinedgroupid'] = $joinedgroupid;
+    } else if ($canjoin && $joinableconditions && !$filters['joinable']['checked']) {
+        array_unshift($sorts, 'CASE WHEN ' . implode(' AND ', $joinableconditions) . ' THEN 0 ELSE 1 END');
+        $sortparams = $joinableparams;
+    }
+    $sortsql = implode(', ', $sorts);
+
+    $groupssql = <<<SQL
+        SELECT g.id, g.name, COUNT(j.id) joinscount, {$countrycountsql} countrycount
+        FROM {customgroups_groups} g
+            LEFT JOIN {customgroups_joins} j ON j.groupid = g.id
+            {$countryjoinsql}
+        WHERE g.module = :module
+        GROUP BY g.id, g.name
+        {$havingsql}
+    SQL;
+    $totalcount = $DB->count_records_sql("SELECT COUNT(1) FROM ({$groupssql}) filteredgroups", $params);
+    $groups = $DB->get_records_sql(
+        "{$groupssql} ORDER BY {$sortsql}",
+        array_merge($params, $sortparams),
+        $page * $perpage,
+        $perpage
+    );
+    return [$groups, $totalcount];
+}
+
+/**
  * Get status badge of a group for the current user in groups list
  *
  * @param int $groupid
@@ -276,22 +406,17 @@ function customgroups_islimitreached($instance, $joinscount, $countrycount) {
  * @return array|null with keys text and class, or null if there is no status
  */
 function customgroups_getgroupstatus($groupid, $instance, $canjoin, $joinedgroupid, $joinscount, $countrycount) {
-    global $USER;
-
     if ($joinedgroupid) {
         return $groupid == $joinedgroupid
             ? ['text' => get_string('status_joined', 'mod_customgroups'), 'class' => 'text-bg-primary']
             : null;
     }
-    if (
-        ($instance->maxmemberspercountry && $USER->country && $countrycount >= $instance->maxmemberspercountry)
-        || ($instance->maxmembers && $joinscount >= $instance->maxmembers)
-    ) {
+    if (customgroups_islimitreached($instance, $joinscount, $countrycount)) {
         return ['text' => get_string('status_full', 'mod_customgroups'), 'class' => 'text-bg-danger'];
     }
     if ($instance->maxmembers && $joinscount >= $instance->maxmembers * CUSTOMGROUPS_NEARLYFULL_RATIO) {
         $remaining = $instance->maxmembers - $joinscount;
-        if ($instance->maxmemberspercountry && $USER->country) {
+        if ($instance->maxmemberspercountry) {
             $remaining = min($remaining, $instance->maxmemberspercountry - $countrycount);
         }
         return [
@@ -299,7 +424,7 @@ function customgroups_getgroupstatus($groupid, $instance, $canjoin, $joinedgroup
             'class' => 'text-bg-warning',
         ];
     }
-    if ($canjoin && !customgroups_islimitreached($instance, $joinscount, $countrycount)) {
+    if ($canjoin) {
         return ['text' => get_string('status_available', 'mod_customgroups'), 'class' => 'text-bg-success'];
     }
     return null;
@@ -328,7 +453,7 @@ function customgroups_getgroupdetails($instance, $joinedgroupid, $joinscount, $c
             'class' => 'text-warning',
         ];
     }
-    if ($instance->maxmemberspercountry && $USER->country) {
+    if ($instance->maxmemberspercountry) {
         $details[] = [
             'text' => get_string('detail_fromcountry', 'mod_customgroups', [
                 'count' => $countrycount,

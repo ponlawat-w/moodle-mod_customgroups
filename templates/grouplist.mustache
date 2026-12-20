@@ -19,6 +19,7 @@
     Example context (json):
     {
         "hasgroups": true,
+        "hasnomatches": false,
         "groups": [
             {
                 "name": "Group A",
@@ -46,7 +47,7 @@
     }
 }}
 {{#hasgroups}}
-    <div class="d-flex flex-column gap-2 my-2">
+    <div class="d-flex flex-column gap-2 mb-2">
         {{#groups}}
             <a href="{{{viewurl}}}" class="mod_customgroups-listitem card text-reset text-decoration-none">
                 <div class="card-body d-flex align-items-center gap-3 p-2">
@@ -67,5 +68,8 @@
     {{{pagingbar}}}
 {{/hasgroups}}
 {{^hasgroups}}
-    <div class="alert alert-info">{{#str}} nogroupsyet, mod_customgroups {{/str}}</div>
+    <div class="alert alert-info">
+        {{#hasnomatches}}{{#str}} nogroupsmatch, mod_customgroups {{/str}}{{/hasnomatches}}
+        {{^hasnomatches}}{{#str}} nogroupsyet, mod_customgroups {{/str}}{{/hasnomatches}}
+    </div>
 {{/hasgroups}}
