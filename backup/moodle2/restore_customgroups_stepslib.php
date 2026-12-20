@@ -80,7 +80,7 @@ class restore_customgroups_activity_structure_step extends restore_activity_stru
 
         $data->module = $this->get_new_parentid('customgroups');
         $data->course = $this->get_courseid();
-        $data->userid = $this->get_mappingid('user', $data->userid);
+        $data->userid = $this->get_mappingid('user', $data->userid, 0);
 
         $newitemid = $DB->insert_record('customgroups_groups', $data);
         $this->set_mapping('customgroups_group', $oldid, $newitemid, true);

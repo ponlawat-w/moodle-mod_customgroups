@@ -308,6 +308,28 @@ final class restore_test extends \advanced_testcase {
     }
 
     /**
+     * A group without an owner is restored without an owner, and with its members
+     *
+     * @return void
+     */
+    public function test_restore_group_without_owner(): void {
+        global $DB;
+        $original = $this->create_instance();
+        $groupid = $this->create_group($original, 'Alpha');
+        $ownerid = $DB->get_field('customgroups_groups', 'userid', ['id' => $groupid], MUST_EXIST);
+        customgroups_removeuserfrominstance($original, $ownerid);
+
+        $restored = $this->get_instance($this->backup_and_restore($original->course));
+
+        $originalgroup = $this->get_groups($original->id)['Alpha'];
+        $restoredgroup = $this->get_groups($restored->id)['Alpha'];
+        $this->assertEquals(0, $restoredgroup->userid);
+        $this->assertCount(1, $restoredgroup->joins);
+        $this->assertEquals($originalgroup->joins, $restoredgroup->joins);
+        $this->assertSame(["{$restoredgroup->id}/image.png" => 'image'], $this->get_files($restored->cmid, 'groupimages'));
+    }
+
+    /**
      * Links to groups still lead to the right groups in a copy of a copy
      *
      * @return void

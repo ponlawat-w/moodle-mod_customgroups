@@ -110,6 +110,7 @@ $string['nogrouping'] = 'No grouping';
 $string['nogroupsmatch'] = 'No groups match your filters.';
 $string['nogroupsyet'] = 'No groups have been created yet.';
 $string['nopermissiontocreategroup'] = 'User does not have permission to create group or there is already a group created by this user in the module.';
+$string['notenrolledmemberssummary'] = '{$a} of these member(s) will be skipped because they are not enrolled in this course.';
 $string['notownercannotcreate'] = 'Cannot edit group because user is not group owner.';
 $string['openforcreatingorjoining'] = 'Open for creating or joining groups';
 $string['openforcreatingorjoining_help'] = 'If checked, students can create a new groups or join existing groups.';

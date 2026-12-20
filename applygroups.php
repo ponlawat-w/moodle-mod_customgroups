@@ -75,12 +75,14 @@ $totalgroupscount = 0;
 $totalmemberscount = 0;
 $totalinaplicablegroupscount = 0;
 $totalinaplicablememberscount = 0;
+$applicablegroupids = [];
 
 foreach ($groups as $group) {
     $joinscount = $DB->count_records('customgroups_joins', ['groupid' => $group->id]);
     if (customgroups_canapply($moduleinstance, $group->id)) {
         $totalgroupscount++;
         $totalmemberscount += $joinscount;
+        $applicablegroupids[] = $group->id;
     } else {
         $totalinaplicablegroupscount++;
         $totalinaplicablememberscount += $joinscount;
@@ -94,6 +96,14 @@ $message .= \core\output\html_writer::tag(
     get_string('applyinggroupssummary', 'mod_customgroups', ['groups' => $totalgroupscount, 'members' => $totalmemberscount]),
     ['class' => 'text-primary']
 );
+$notenrolledmemberscount = customgroups_countnotenrolledmembers($moduleinstance, $applicablegroupids);
+if ($notenrolledmemberscount > 0) {
+    $message .= \core\output\html_writer::tag(
+        'li',
+        get_string('notenrolledmemberssummary', 'mod_customgroups', $notenrolledmemberscount),
+        ['class' => 'text-danger']
+    );
+}
 if ($totalinaplicablegroupscount > 0) {
     $message .= \core\output\html_writer::tag(
         'li',
@@ -105,7 +115,7 @@ if ($totalinaplicablegroupscount > 0) {
         ['class' => 'text-danger']
     );
 }
-$message .= \core\output\html_writer::end_tag('li');
+$message .= \core\output\html_writer::end_tag('ul');
 
 $form = new \mod_customgroups\form\confirm_form(null, [
     'title' => get_string('applygroups', 'mod_customgroups'),

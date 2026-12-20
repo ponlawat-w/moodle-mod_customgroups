@@ -48,6 +48,10 @@ class group_left extends \core\event\base {
      * @return string
      */
     public function get_description() {
+        if ($this->relateduserid && $this->relateduserid != $this->userid) {
+            return "The user with the id '{$this->relateduserid}' was removed from a custom group"
+                . " with id {$this->other['groupid']} because of an action of the user with the id '{$this->userid}'.";
+        }
         return "The user with the id '{$this->userid}' left a custom group with id {$this->other['groupid']}.";
     }
 
@@ -79,6 +83,7 @@ class group_left extends \core\event\base {
         return static::create([
             'context' => $modcontext,
             'objectid' => $record ? $record->id : null,
+            'relateduserid' => $userid,
             'other' => ['groupid' => $groupid],
         ]);
     }

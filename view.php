@@ -78,6 +78,7 @@ $PAGE->set_context($modulecontext);
 $data = [];
 $data['active'] = $active;
 $data['groupview'] = !is_null($groupid);
+$data['instanceid'] = $moduleinstance->id;
 $data['actionurl'] = new \core\url('/mod/customgroups/groupaction.php');
 $data['groupurl'] = new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id] + $listparams);
 $data['sesskey'] = sesskey();

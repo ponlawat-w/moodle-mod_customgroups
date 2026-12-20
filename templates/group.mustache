@@ -18,6 +18,7 @@
 
     Example context (json):
     {
+        "instanceid": 1,
         "actionurl": "/",
         "maxmembers": 3,
         "maxmemberspercountry": 1,
@@ -85,6 +86,7 @@
                         <form action="{{{actionurl}}}" method="post">
                             <input type="hidden" name="action" value="leave">
                             <input type="hidden" name="id" value="{{{id}}}">
+                            <input type="hidden" name="instance" value="{{{instanceid}}}">
                             <input type="hidden" name="sesskey" value="{{sesskey}}">
                             {{#listparams}}<input type="hidden" name="{{name}}" value="{{value}}">{{/listparams}}
                             <button type="submit" class="btn btn-secondary">
@@ -96,6 +98,7 @@
                         <form action="{{{actionurl}}}" method="post">
                             <input type="hidden" name="action" value="join">
                             <input type="hidden" name="id" value="{{{id}}}">
+                            <input type="hidden" name="instance" value="{{{instanceid}}}">
                             <input type="hidden" name="sesskey" value="{{sesskey}}">
                             {{#listparams}}<input type="hidden" name="{{name}}" value="{{value}}">{{/listparams}}
                             <button type="submit" class="btn btn-secondary">

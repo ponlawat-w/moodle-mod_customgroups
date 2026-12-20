@@ -693,7 +693,7 @@ function customgroups_leavegroup($groupid, $modcontext, $userid = 0) {
 }
 
 /**
- * Remove the current user from a group
+ * Remove the current user from a group, and delete the group if nobody is left and it has no owner
  * Nothing changes if the user is not in the group, e.g. when the leave button is clicked twice
  *
  * @param int $groupid
@@ -705,8 +705,91 @@ function customgroups_leavegroupifjoined($groupid, $instanceid, $modcontext) {
     customgroups_runwhileactive($instanceid, function ($instance) use ($groupid, $modcontext) {
         if (customgroups_getjoinedgroupid($instance->id) == $groupid) {
             customgroups_leavegroup($groupid, $modcontext);
+            customgroups_deletegroupifabandoned($groupid, $modcontext);
         }
     });
+}
+
+/**
+ * Remove a user who is no longer enrolled from groups, only in module instances that are not applied yet
+ *
+ * @param int $userid
+ * @param int $courseid Course the user is no longer enrolled in, 0 for all courses
+ * @return void
+ */
+function customgroups_removeunenrolleduser($userid, $courseid = 0) {
+    global $DB;
+    $coursesql = $courseid ? 'AND c.course = :courseid' : '';
+    $instanceids = $DB->get_fieldset_sql(
+        <<<SQL
+            SELECT DISTINCT c.id
+            FROM {customgroups} c
+                JOIN {customgroups_groups} g ON g.module = c.id
+                LEFT JOIN {customgroups_joins} j ON j.groupid = g.id AND j.userid = :memberid
+            WHERE c.applied = 0 {$coursesql}
+                AND (g.userid = :ownerid OR j.id IS NOT NULL)
+        SQL,
+        ['memberid' => $userid, 'ownerid' => $userid] + ($courseid ? ['courseid' => $courseid] : [])
+    );
+    foreach ($instanceids as $instanceid) {
+        customgroups_runlocked($instanceid, function ($instance) use ($userid) {
+            if (!$instance->applied) {
+                customgroups_removeuserfrominstance($instance, $userid);
+            }
+        });
+    }
+}
+
+/**
+ * Remove a user from groups in a module instance
+ * Groups created by the user are kept without an owner for the other members, or deleted if there are none
+ * THIS FUNCTION DOES NOT CHECK WHETHER MODULE IS APPLIED OR NOT
+ *
+ * @param stdClass $instance
+ * @param int $userid
+ * @return void
+ */
+function customgroups_removeuserfrominstance($instance, $userid) {
+    global $DB;
+    $cm = get_coursemodule_from_instance('customgroups', $instance->id, $instance->course, false, MUST_EXIST);
+    $modcontext = \core\context\module::instance($cm->id);
+    $groups = $DB->get_records_sql(
+        <<<SQL
+            SELECT g.id, g.userid, COUNT(j.id) joinscount
+            FROM {customgroups_groups} g
+                LEFT JOIN {customgroups_joins} j ON j.groupid = g.id AND j.userid = :memberid
+            WHERE g.module = :module
+            GROUP BY g.id, g.userid
+            HAVING g.userid = :ownerid OR COUNT(j.id) > 0
+        SQL,
+        ['memberid' => $userid, 'module' => $instance->id, 'ownerid' => $userid]
+    );
+    foreach ($groups as $group) {
+        if ($group->joinscount) {
+            customgroups_leavegroup($group->id, $modcontext, $userid);
+        }
+        if ($group->userid == $userid) {
+            $DB->set_field('customgroups_groups', 'userid', 0, ['id' => $group->id]);
+        }
+        customgroups_deletegroupifabandoned($group->id, $modcontext);
+    }
+}
+
+/**
+ * Delete a group if it has neither an owner nor members
+ *
+ * @param int $groupid
+ * @param \core\context\module $modcontext
+ * @return void
+ */
+function customgroups_deletegroupifabandoned($groupid, $modcontext) {
+    global $DB;
+    if (
+        $DB->record_exists('customgroups_groups', ['id' => $groupid, 'userid' => 0])
+        && !$DB->record_exists('customgroups_joins', ['groupid' => $groupid])
+    ) {
+        customgroups_deletegroup($modcontext, $groupid);
+    }
 }
 
 /**
@@ -737,6 +820,27 @@ function customgroups_canapply($moduleinstance, $groupid) {
         return $DB->count_records('customgroups_joins', ['groupid' => $groupid]) > 0;
     }
     return $DB->count_records('customgroups_joins', ['groupid' => $groupid]) >= $moduleinstance->minmembers;
+}
+
+/**
+ * Count members of groups who are not enrolled in the course, they will be skipped when applying
+ *
+ * @param stdClass $moduleinstance
+ * @param int[] $groupids
+ * @return int
+ */
+function customgroups_countnotenrolledmembers($moduleinstance, array $groupids) {
+    global $DB;
+    if (!$groupids) {
+        return 0;
+    }
+    [$enrolledsql, $enrolledparams] = get_enrolled_sql(\core\context\course::instance($moduleinstance->course));
+    [$groupidssql, $groupidsparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
+    return $DB->count_records_select(
+        'customgroups_joins',
+        "groupid {$groupidssql} AND userid NOT IN ({$enrolledsql})",
+        $groupidsparams + $enrolledparams
+    );
 }
 
 /**

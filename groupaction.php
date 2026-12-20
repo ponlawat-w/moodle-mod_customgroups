@@ -31,9 +31,9 @@ if ($_SERVER['REQUEST_METHOD'] != 'POST') {
 
 $action = required_param('action', PARAM_TEXT);
 $id = required_param('id', PARAM_INT);
+$instance = required_param('instance', PARAM_INT);
 
-$group = $DB->get_record('customgroups_groups', ['id' => $id], '*', MUST_EXIST);
-$moduleinstance = $DB->get_record('customgroups', ['id' => $group->module], '*', MUST_EXIST);
+$moduleinstance = $DB->get_record('customgroups', ['id' => $instance], '*', MUST_EXIST);
 $course = $DB->get_record('course', ['id' => $moduleinstance->course], '*', MUST_EXIST);
 $cm = get_coursemodule_from_instance('customgroups', $moduleinstance->id, $course->id, false, MUST_EXIST);
 
@@ -50,15 +50,18 @@ require_capability('mod/customgroups:joingroup', $modulecontext);
 
 $redirecturl = new \core\url(
     '/mod/customgroups/view.php',
-    ['instance' => $moduleinstance->id, 'g' => $group->id] + customgroups_getlistparams()
+    ['instance' => $moduleinstance->id, 'g' => $id] + customgroups_getlistparams()
 );
 
 if ($action == 'join') {
-    customgroups_joingroupifallowed($group->id, $moduleinstance->id, $modulecontext);
+    customgroups_joingroupifallowed($id, $moduleinstance->id, $modulecontext);
     redirect($redirecturl);
     exit;
 } else if ($action == 'leave') {
-    customgroups_leavegroupifjoined($group->id, $moduleinstance->id, $modulecontext);
+    customgroups_leavegroupifjoined($id, $moduleinstance->id, $modulecontext);
+    if (!$DB->record_exists('customgroups_groups', ['id' => $id])) {
+        $redirecturl->remove_params('g');
+    }
     redirect($redirecturl);
     exit;
 } else {

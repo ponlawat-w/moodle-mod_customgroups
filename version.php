@@ -26,6 +26,6 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'mod_customgroups';
 $plugin->release = '1.2.0';
-$plugin->version = 2026101100;
+$plugin->version = 2026122000;
 $plugin->requires = 2025041400;
 $plugin->maturity = MATURITY_STABLE;
