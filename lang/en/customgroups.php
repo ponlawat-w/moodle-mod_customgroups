@@ -73,6 +73,7 @@ $string['filter_joinable'] = 'Joinable';
 $string['filter_joiningdisabled'] = 'Joining groups is disabled';
 $string['filter_minmembersnotmet'] = 'Minimum members not met';
 $string['filter_nominmembers'] = 'No minimum members set';
+$string['filter_search'] = 'Search by group name or description';
 $string['groupconditions'] = 'Group Conditions';
 $string['groupimage'] = 'Group Image';
 $string['groupname'] = 'Group Name';

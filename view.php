@@ -35,6 +35,7 @@ $groupid = optional_param('g', null, PARAM_INT);
 
 // Groups list filters and pagination.
 $listparams = customgroups_getlistparams();
+$search = $listparams['search'] ?? '';
 $page = $listparams['page'] ?? 0;
 $perpage = $listparams['perpage'] ?? CUSTOMGROUPS_DEFAULT_PERPAGE;
 
@@ -102,6 +103,7 @@ if (is_null($groupid)) {
         $canjoin,
         $joinedgroupid,
         $filters,
+        $search,
         $page,
         $perpage
     );
@@ -131,12 +133,13 @@ if (is_null($groupid)) {
     $listurl = new \core\url('/mod/customgroups/view.php', ['id' => $cm->id] + $listparams);
     $listurl->remove_params('page');
     $clearurl = new \core\url($listurl);
-    $clearurl->remove_params(array_keys($filters));
+    $clearurl->remove_params(['search', ...array_keys($filters)]);
     $data['filter'] = [
         'actionurl' => $clearurl->out_omit_querystring(),
         'clearurl' => $clearurl,
-        'expanded' => in_array(true, array_column($filters, 'checked'), true),
+        'expanded' => $search !== '' || in_array(true, array_column($filters, 'checked'), true),
         'params' => $clearurl->export_params_for_template(),
+        'search' => $search,
         'filters' => array_values($filters),
     ];
     $data['hasgroups'] = $totalcount > 0;

@@ -32,7 +32,10 @@ require_once($CFG->dirroot . '/course/lib.php');
  */
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_delete_instance')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_deleteallgroups')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_getlistparams')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_getfilters')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_getsearchedgroupids')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_tosearchabletext')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_getgroupslist')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_getgroupstatus')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('customgroups_getgroupdetails')]
@@ -228,7 +231,15 @@ final class lib_test extends \advanced_testcase {
     ): array {
         $joinedgroupid = customgroups_getjoinedgroupid($instance->id);
         $filters = customgroups_getfilters($instance, $canjoin, $joinedgroupid, $listparams);
-        [$groups, $totalcount] = customgroups_getgroupslist($instance, $canjoin, $joinedgroupid, $filters, $page, $perpage);
+        [$groups, $totalcount] = customgroups_getgroupslist(
+            $instance,
+            $canjoin,
+            $joinedgroupid,
+            $filters,
+            $listparams['search'] ?? '',
+            $page,
+            $perpage
+        );
         $names = array_flip($groupids);
         return [array_map(fn($id) => $names[$id], array_keys($groups)), $totalcount];
     }
@@ -377,6 +388,137 @@ final class lib_test extends \advanced_testcase {
         $this->assertTrue($filter['disabled']);
         $this->assertSame(get_string('filter_nominmembers', 'mod_customgroups'), $filter['message']);
         $this->assertSame(4, $this->get_listed_names($instance, $groupids, ['minmembersnotmet' => 1])[1]);
+    }
+
+    /**
+     * Set names and descriptions of the groups from create_filterable_groups()
+     *
+     * @param int[] $groupids Group IDs indexed by name
+     * @return void
+     */
+    private function set_searchable_texts(array $groupids): void {
+        global $DB;
+        $texts = [
+            'almostempty' => ['Bold Ramen', '<p class="lead">Street art &amp; <strong>photo</strong>graphy</p>'],
+            'countryfull' => ['Café Łódź', '<p>We like ramen, 100% of us</p>'],
+            'half' => ['กลุ่มน้ำ', '<p>東京 <a href="https://example.com/hidden">link</a></p>'],
+            'full' => ['Team 0', '<p>snake_case</p>'],
+        ];
+        foreach ($texts as $key => [$name, $description]) {
+            $DB->update_record('customgroups_groups', [
+                'id' => $groupids[$key],
+                'name' => $name,
+                'description' => $description,
+                'descriptionformat' => FORMAT_HTML,
+            ]);
+        }
+    }
+
+    /**
+     * Groups list is searched by names and plain texts of descriptions
+     *
+     * @param array $listparams
+     * @param string[] $expected
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('search_provider')]
+    public function test_groups_list_search(array $listparams, array $expected): void {
+        $this->resetAfterTest();
+        [$instance, $groupids] = $this->create_filterable_groups();
+        $this->set_searchable_texts($groupids);
+
+        $this->assertSame([$expected, count($expected)], $this->get_listed_names($instance, $groupids, $listparams));
+    }
+
+    /**
+     * Data provider for test_groups_list_search
+     *
+     * @return array
+     */
+    public static function search_provider(): array {
+        return [
+            'No keyword' => [['search' => ''], ['almostempty', 'half', 'countryfull', 'full']],
+            'Name or description' => [['search' => 'ramen'], ['almostempty', 'countryfull']],
+            'Part of a word in another case' => [['search' => 'RAM'], ['almostempty', 'countryfull']],
+            'Keywords in any order' => [['search' => 'ramen bold'], ['almostempty']],
+            'Keywords across name and description' => [['search' => 'bold street'], ['almostempty']],
+            'One keyword missing' => [['search' => 'bold snake'], []],
+            'Word partly formatted' => [['search' => 'photography'], ['almostempty']],
+            'HTML entity' => [['search' => '&'], ['almostempty']],
+            'HTML entity source' => [['search' => 'amp;'], []],
+            'HTML tag' => [['search' => 'strong'], []],
+            'HTML attribute' => [['search' => 'lead'], []],
+            'Link address' => [['search' => 'hidden'], []],
+            'Without accents' => [['search' => 'cafe lodz'], ['countryfull']],
+            'With accents' => [['search' => 'CAFÉ'], ['countryfull']],
+            'Accents as separate characters' => [['search' => "Cafe\u{301}"], ['countryfull']],
+            'Accents on plain text' => [['search' => 'rámen'], ['almostempty', 'countryfull']],
+            'Thai' => [['search' => 'น้ำ'], ['half']],
+            'Thai without tone mark' => [['search' => 'นำ'], []],
+            'Thai is not romanised' => [['search' => 'klum'], []],
+            'Japanese' => [['search' => '東京'], ['half']],
+            'Percent sign' => [['search' => '%'], ['countryfull']],
+            'Underscore' => [['search' => '_'], ['full']],
+            'Zero' => [['search' => 'team 0'], ['full']],
+            'With joinable' => [['search' => 'ramen', 'joinable' => 1], ['almostempty']],
+            'With all filters and no matches' => [
+                ['search' => 'team', 'joinable' => 1, 'minmembersnotmet' => 1],
+                [],
+            ],
+        ];
+    }
+
+    /**
+     * Total count covers groups matching the keyword in all pages, and excludes the joined group if it does not match
+     *
+     * @return void
+     */
+    public function test_groups_list_search_pagination_when_joined(): void {
+        global $USER;
+        $this->resetAfterTest();
+        [$instance, $groupids] = $this->create_filterable_groups();
+        $this->set_searchable_texts($groupids);
+        customgroups_joingroup($groupids['half'], \core\context\module::instance($instance->cmid), $USER->id);
+
+        $listparams = ['search' => 'ramen'];
+        $this->assertSame([['almostempty'], 2], $this->get_listed_names($instance, $groupids, $listparams, true, 0, 1));
+        $this->assertSame([['countryfull'], 2], $this->get_listed_names($instance, $groupids, $listparams, true, 1, 1));
+    }
+
+    /**
+     * Search does not include groups from other instances
+     *
+     * @return void
+     */
+    public function test_search_within_instance(): void {
+        $this->resetAfterTest();
+        [$instance, $groupids] = $this->create_filterable_groups();
+        [$otherinstance, $othergroupids] = $this->create_filterable_groups();
+        $this->set_searchable_texts($groupids);
+        $this->set_searchable_texts($othergroupids);
+
+        $this->assertEquals([$groupids['almostempty']], customgroups_getsearchedgroupids($instance, 'bold'));
+        $this->assertEquals([$othergroupids['almostempty']], customgroups_getsearchedgroupids($otherinstance, 'bold'));
+    }
+
+    /**
+     * Keyword is kept in list parameters only when it is not empty
+     *
+     * @param string $search
+     * @param array $expected
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['', []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['   ', []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["\u{3000}", []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['0', ['search' => '0']])]
+    #[\PHPUnit\Framework\Attributes\TestWith([" bold \u{3000} ramen ", ['search' => 'bold ramen']])]
+    public function test_search_list_param(string $search, array $expected): void {
+        $_GET['search'] = $search;
+        $params = customgroups_getlistparams();
+        unset($_GET['search']);
+
+        $this->assertSame($expected, $params);
     }
 
     /**

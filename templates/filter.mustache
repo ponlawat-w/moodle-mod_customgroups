@@ -28,6 +28,7 @@
                     "value": "1"
                 }
             ],
+            "search": "photography",
             "filters": [
                 {
                     "name": "joinable",
@@ -52,6 +53,13 @@
         <div class="pb-2">
             <form action="{{{actionurl}}}" method="get" class="card card-body">
                 {{#params}}<input type="hidden" name="{{name}}" value="{{value}}">{{/params}}
+                <label class="visually-hidden" for="mod_customgroups-filter-search">{{#str}} filter_search, mod_customgroups {{/str}}</label>
+                <div class="input-group mb-3">
+                    <span class="input-group-text"><i class="fa fa-magnifying-glass" aria-hidden="true"></i></span>
+                    <input type="text" class="form-control" name="search" value="{{search}}" maxlength="255"
+                        id="mod_customgroups-filter-search"
+                        placeholder="{{#str}} filter_search, mod_customgroups {{/str}}">
+                </div>
                 {{#filters}}
                     <div class="form-check mb-2">
                         <input type="checkbox" class="form-check-input" name="{{name}}" value="1"

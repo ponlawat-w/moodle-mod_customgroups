@@ -274,6 +274,7 @@ function customgroups_islimitreached($instance, $joinscount, $countrycount) {
  */
 function customgroups_getlistparams() {
     $params = [
+        'search' => trim(preg_replace('/\s+/u', ' ', optional_param('search', '', PARAM_RAW_TRIMMED))),
         'joinable' => optional_param('joinable', 0, PARAM_BOOL),
         'minmembersnotmet' => optional_param('minmembersnotmet', 0, PARAM_BOOL),
         'page' => max(0, optional_param('page', 0, PARAM_INT)),
@@ -282,7 +283,46 @@ function customgroups_getlistparams() {
     if ($perpage != CUSTOMGROUPS_DEFAULT_PERPAGE) {
         $params['perpage'] = $perpage;
     }
-    return array_filter($params);
+    return array_filter($params, fn($value) => $value !== 0 && $value !== '');
+}
+
+/**
+ * Convert text to the form used for comparing it with search keywords, ignoring letter case and accents of Latin letters
+ *
+ * @param string $text
+ * @return string
+ */
+function customgroups_tosearchabletext($text) {
+    return (string)transliterator_transliterate('NFC; Latin-ASCII; Lower', $text);
+}
+
+/**
+ * Get IDs of groups that contain every keyword, either in their names or in the plain text of their descriptions
+ *
+ * @param \stdClass $instance
+ * @param string $search Keywords separated by spaces
+ * @return int[]
+ */
+function customgroups_getsearchedgroupids($instance, $search) {
+    global $DB;
+    $keywords = preg_split('/\s+/u', customgroups_tosearchabletext($search), -1, PREG_SPLIT_NO_EMPTY);
+    $groups = $DB->get_records(
+        'customgroups_groups',
+        ['module' => $instance->id],
+        '',
+        'id, name, description, descriptionformat'
+    );
+    $groupids = [];
+    foreach ($groups as $group) {
+        $text = customgroups_tosearchabletext(
+            $group->name . "\n" . content_to_text($group->description, $group->descriptionformat)
+        );
+        $missingkeywords = array_filter($keywords, fn($keyword) => !str_contains($text, $keyword));
+        if (!$missingkeywords) {
+            $groupids[] = $group->id;
+        }
+    }
+    return $groupids;
 }
 
 /**
@@ -326,11 +366,12 @@ function customgroups_getfilters($instance, $canjoin, $joinedgroupid, array $lis
  * @param bool $canjoin True if the instance is active and the current user has capability to join groups
  * @param int|null $joinedgroupid Group ID the current user has joined in the instance
  * @param array $filters Filters from customgroups_getfilters()
+ * @param string $search Keywords separated by spaces, or empty string to not search
  * @param int $page
  * @param int $perpage
  * @return array [groups with fields id, name, joinscount and countrycount, total number of groups matching the filters]
  */
-function customgroups_getgroupslist($instance, $canjoin, $joinedgroupid, array $filters, $page, $perpage) {
+function customgroups_getgroupslist($instance, $canjoin, $joinedgroupid, array $filters, $search, $page, $perpage) {
     global $DB, $USER;
 
     $params = ['module' => $instance->id];
@@ -340,6 +381,19 @@ function customgroups_getgroupslist($instance, $canjoin, $joinedgroupid, array $
         $countryjoinsql = 'LEFT JOIN {user} u ON j.userid = u.id AND u.country = :country';
         $countrycountsql = 'COUNT(u.id)';
         $params['country'] = $USER->country;
+    }
+
+    $searchsql = '';
+    if ($search !== '') {
+        [$searchidssql, $searchparams] = $DB->get_in_or_equal(
+            customgroups_getsearchedgroupids($instance, $search),
+            SQL_PARAMS_NAMED,
+            'searchedgroupid',
+            true,
+            0
+        );
+        $searchsql = "AND g.id {$searchidssql}";
+        $params += $searchparams;
     }
 
     $joinableconditions = [];
@@ -380,7 +434,7 @@ function customgroups_getgroupslist($instance, $canjoin, $joinedgroupid, array $
         FROM {customgroups_groups} g
             LEFT JOIN {customgroups_joins} j ON j.groupid = g.id
             {$countryjoinsql}
-        WHERE g.module = :module
+        WHERE g.module = :module {$searchsql}
         GROUP BY g.id, g.name
         {$havingsql}
     SQL;
