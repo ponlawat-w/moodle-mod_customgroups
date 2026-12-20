@@ -18,12 +18,12 @@ jobs:
   release:
     name: Release
     needs: [ci, get-version]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ needs.get-version.outputs.plugin-release }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
       - name: Push to version branch
@@ -39,7 +39,7 @@ jobs:
           git tag -fa ${{ needs.get-version.outputs.plugin-release }} -m "${{ needs.get-version.outputs.plugin-release }} - ${{ needs.get-version.outputs.plugin-version }}"
           git push --force origin ${{ needs.get-version.outputs.plugin-release }}
       - name: Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.get-version.outputs.plugin-release }}
           name: ${{ needs.get-version.outputs.plugin-release }}

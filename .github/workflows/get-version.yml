@@ -36,7 +36,7 @@ on:
 jobs:
   get-version:
     name: Get plugin version from version.php
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       plugin-component: ${{ steps.plugin-info.outputs.PLUGIN_COMPONENT }}
       plugin-release: ${{ steps.plugin-info.outputs.PLUGIN_RELEASE }}
@@ -49,11 +49,11 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: 8.0
+          php-version: 8.4
           ini-values: max_input_vars=5000
           coverage: none
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.repository }}
           ref: ${{ inputs.ref }}
