@@ -32,6 +32,12 @@ define('CUSTOMGROUPS_NEARLYFULL_RATIO', 0.75);
 /** Default number of groups per page in groups list */
 define('CUSTOMGROUPS_DEFAULT_PERPAGE', 20);
 
+/** Maximum length of a group name, same as the one of Moodle course groups */
+define('CUSTOMGROUPS_GROUPNAME_MAXLENGTH', 254);
+
+/** Seconds to wait for another change in the same module instance to finish */
+define('CUSTOMGROUPS_LOCK_TIMEOUT', 10);
+
 /**
  * Return if the plugin supports $feature.
  *
@@ -162,6 +168,53 @@ function customgroups_deleteallgroups(\core\context\module $modulecontext, $inst
  */
 function customgroups_isactive($instance) {
     return $instance->active && (!$instance->timedeactivated || time() < $instance->timedeactivated);
+}
+
+/**
+ * Run a callback while no other request can run one with the same lock name in the same module instance
+ *
+ * @param int $instanceid
+ * @param callable $callback Receives the module instance as it is in the database once the lock is acquired
+ * @param int $timeout Seconds to wait for the lock
+ * @param string $name Lock name, by default the one for changing groups
+ * @return mixed Return value of the callback
+ */
+function customgroups_runlocked($instanceid, callable $callback, $timeout = CUSTOMGROUPS_LOCK_TIMEOUT, $name = 'instance') {
+    global $DB;
+
+    $lock = \core\lock\lock_config::get_lock_factory('mod_customgroups')->get_lock("{$name}_{$instanceid}", $timeout);
+    if (!$lock) {
+        throw new \core\exception\moodle_exception(
+            'instancebusy',
+            'mod_customgroups',
+            new \core\url('/mod/customgroups/view.php', ['instance' => $instanceid])
+        );
+    }
+    try {
+        return $callback($DB->get_record('customgroups', ['id' => $instanceid], '*', MUST_EXIST));
+    } finally {
+        $lock->release();
+    }
+}
+
+/**
+ * Run a callback under the lock of a module instance, only if the instance is still active by then
+ *
+ * @param int $instanceid
+ * @param callable $callback Receives the module instance as it is in the database once the lock is acquired
+ * @return mixed Return value of the callback
+ */
+function customgroups_runwhileactive($instanceid, callable $callback) {
+    return customgroups_runlocked($instanceid, function ($instance) use ($callback) {
+        if (!customgroups_isactive($instance)) {
+            throw new \core\exception\moodle_exception(
+                'modulenotactive',
+                'mod_customgroups',
+                new \core\url('/mod/customgroups/view.php', ['instance' => $instance->id])
+            );
+        }
+        return $callback($instance);
+    });
 }
 
 /**
@@ -645,6 +698,20 @@ function customgroups_canapply($moduleinstance, $groupid) {
 }
 
 /**
+ * Test if the default grouping of a module instance can be used, either not set or existing in the same course
+ *
+ * @param stdClass $moduleinstance
+ * @return bool
+ */
+function customgroups_isgroupingvalid($moduleinstance) {
+    global $DB;
+    return !$moduleinstance->defaultgrouping || $DB->record_exists('groupings', [
+        'id' => $moduleinstance->defaultgrouping,
+        'courseid' => $moduleinstance->course,
+    ]);
+}
+
+/**
  * Apply group from module instance to course
  * THIS FUNCTION DOES NOT CHECK IF A GROUP CAN BE APPLIED UNDER MODULE CONDITIONS
  *
@@ -655,7 +722,7 @@ function customgroups_applygroup($moduleinstance, $group) {
     global $DB;
     $groupdata = new stdClass();
     $groupdata->courseid = $moduleinstance->course;
-    $groupdata->name = $group->name;
+    $groupdata->name = core_text::substr($group->name, 0, CUSTOMGROUPS_GROUPNAME_MAXLENGTH);
     $newgroupid = groups_create_group($groupdata);
     if (!$newgroupid) {
         throw new \core\exception\moodle_exception('cannotcreategroup', 'mod_customgroups');
@@ -687,17 +754,58 @@ function customgroups_applygroups($moduleinstance) {
 }
 
 /**
- * Apply module instance groups to course and deactive the module
+ * Apply module instance groups to course and deactive the module, or change nothing if any of these fails
+ * The module is already inactive while applying, so that changes of groups are refused without waiting
  *
  * @param stdClass $moduleinstance
  */
 function customgroups_applymodule($moduleinstance) {
-    global $DB;
-    customgroups_applygroups($moduleinstance);
-    $moduleinstance->active = 0;
-    $moduleinstance->applied = 1;
-    $DB->update_record('customgroups', $moduleinstance);
-    \mod_customgroups\event\group_applied::createfrommoduleinstanceid($moduleinstance->id)->trigger();
+    core_php_time_limit::raise();
+    customgroups_runlocked($moduleinstance->id, function ($instance) {
+        global $DB;
+        $viewurl = new \core\url('/mod/customgroups/view.php', ['instance' => $instance->id]);
+        if ($instance->applied) {
+            throw new \core\exception\moodle_exception('modulealreadyapplied', 'mod_customgroups', $viewurl);
+        }
+        if (!customgroups_isgroupingvalid($instance)) {
+            throw new \core\exception\moodle_exception('defaultgroupingnotfound', 'mod_customgroups', $viewurl);
+        }
+
+        customgroups_runlocked(
+            $instance->id,
+            fn($lockedinstance) => $DB->set_field('customgroups', 'active', 0, ['id' => $lockedinstance->id])
+        );
+        $isapplied = false;
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            customgroups_applygroups($instance);
+            $DB->set_field('customgroups', 'applied', 1, ['id' => $instance->id]);
+            \mod_customgroups\event\group_applied::createfrommoduleinstanceid($instance->id)->trigger();
+            $transaction->allow_commit();
+            $isapplied = true;
+        } catch (\Throwable $exception) {
+            if ($transaction->is_disposed()) {
+                throw $exception;
+            }
+            $transaction->rollback($exception);
+        } finally {
+            if (!$isapplied) {
+                $DB->set_field('customgroups', 'active', $instance->active, ['id' => $instance->id]);
+            }
+            customgroups_resetgroupcaches($instance->course);
+        }
+    }, 0, 'applying');
+}
+
+/**
+ * Reset caches of course groups, as they may have been filled by other requests during a transaction
+ *
+ * @param int $courseid
+ * @return void
+ */
+function customgroups_resetgroupcaches($courseid) {
+    cache_helper::invalidate_by_definition('core', 'groupdata', [], [$courseid]);
+    cache_helper::purge_by_definition('core', 'user_group_groupings');
 }
 
 /**

@@ -54,17 +54,25 @@ $redirecturl = new \core\url(
 );
 
 if ($action == 'join') {
-    if (!customgroups_canjoingroup($group->id, $moduleinstance, $modulecontext)) {
-        throw new \core\exception\moodle_exception('cannotjoingroup', 'mod_customgroups');
-    }
-    customgroups_joingroup($group->id, $modulecontext);
+    customgroups_runwhileactive($moduleinstance->id, function ($instance) use ($group, $modulecontext) {
+        global $DB;
+        if (!$DB->record_exists('customgroups_groups', ['id' => $group->id])) {
+            throw new \core\exception\moodle_exception('groupnotfound', 'mod_customgroups');
+        }
+        if (!customgroups_canjoingroup($group->id, $instance, $modulecontext)) {
+            throw new \core\exception\moodle_exception('cannotjoingroup', 'mod_customgroups');
+        }
+        customgroups_joingroup($group->id, $modulecontext);
+    });
     redirect($redirecturl);
     exit;
 } else if ($action == 'leave') {
-    if (customgroups_getjoinedgroupid($moduleinstance->id) != $group->id) {
-        throw new \core\exception\moodle_exception('usernotingroup', 'mod_customgroups');
-    }
-    customgroups_leavegroup($group->id, $modulecontext);
+    customgroups_runwhileactive($moduleinstance->id, function ($instance) use ($group, $modulecontext) {
+        if (customgroups_getjoinedgroupid($instance->id) != $group->id) {
+            throw new \core\exception\moodle_exception('usernotingroup', 'mod_customgroups');
+        }
+        customgroups_leavegroup($group->id, $modulecontext);
+    });
     redirect($redirecturl);
     exit;
 } else {

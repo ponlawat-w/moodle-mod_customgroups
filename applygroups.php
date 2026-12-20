@@ -45,6 +45,31 @@ if ($moduleinstance->applied) {
 
 $redirecturl = new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id]);
 
+$PAGE->set_url('/mod/customgroups/applygroups.php', ['instance' => $moduleinstance->id]);
+$PAGE->set_title(format_string($course->fullname) . ': ' . get_string('applygroups', 'mod_customgroups'));
+$PAGE->set_heading(get_string('applygroups', 'mod_customgroups'));
+$PAGE->set_context($modulecontext);
+$PAGE->navbar->add(get_string('applygroups', 'mod_customgroups'));
+
+if (!customgroups_isgroupingvalid($moduleinstance)) {
+    echo $OUTPUT->header();
+    echo $OUTPUT->notification(
+        get_string('defaultgroupingnotfound', 'mod_customgroups'),
+        \core\output\notification::NOTIFY_ERROR,
+        false
+    );
+    if (has_capability('moodle/course:manageactivities', $modulecontext)) {
+        echo \core\output\html_writer::link(
+            new \core\url('/course/modedit.php', ['update' => $cm->id, 'return' => 1]),
+            get_string('editsettings'),
+            ['class' => 'btn btn-primary me-2']
+        );
+    }
+    echo \core\output\html_writer::link($redirecturl, get_string('back'), ['class' => 'btn btn-secondary']);
+    echo $OUTPUT->footer();
+    exit;
+}
+
 $groups = $DB->get_records('customgroups_groups', ['module' => $moduleinstance->id]);
 $totalgroupscount = 0;
 $totalmemberscount = 0;
@@ -92,16 +117,22 @@ if ($form->is_cancelled()) {
     exit;
 }
 if ($form->is_submitted()) {
-    customgroups_applymodule($moduleinstance);
+    try {
+        customgroups_applymodule($moduleinstance);
+    } catch (\Throwable $exception) {
+        $expectederrors = ['modulealreadyapplied', 'defaultgroupingnotfound', 'instancebusy'];
+        if ($exception instanceof \core\exception\moodle_exception && in_array($exception->errorcode, $expectederrors)) {
+            throw $exception;
+        }
+        $details = get_exception_info($exception);
+        $debuginfo = "{$details->message} {$details->debuginfo}" . PHP_EOL . format_backtrace($details->backtrace, true);
+        // phpcs:ignore moodle.PHP.ForbiddenFunctions.FoundWithAlternative
+        error_log("mod_customgroups: applying instance {$moduleinstance->id} failed: {$debuginfo}");
+        throw new \core\exception\moodle_exception('applyfailed', 'mod_customgroups', $redirecturl, null, $debuginfo);
+    }
     redirect($redirecturl);
     exit;
 }
-
-$PAGE->set_url('/mod/customgroups/applygroups.php', ['id' => $moduleinstance->id]);
-$PAGE->set_title(format_string($course->fullname) . ': ' . get_string('applygroups', 'mod_customgroups'));
-$PAGE->set_heading(get_string('applygroups', 'mod_customgroups'));
-$PAGE->set_context($modulecontext);
-$PAGE->navbar->add(get_string('applygroups', 'mod_customgroups'));
 
 echo $OUTPUT->header();
 
