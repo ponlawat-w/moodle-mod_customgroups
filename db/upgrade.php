@@ -34,6 +34,7 @@ function xmldb_customgroups_upgrade($oldversion) {
     $DB;
 
     $dbman = $DB->get_manager();
+    require_once(__DIR__ . '/upgradelib.php');
 
     if ($oldversion < 2023032900) {
         $tablenames = ['customgroups_groups', 'customgroups_joins'];
@@ -55,6 +56,11 @@ function xmldb_customgroups_upgrade($oldversion) {
         }
 
         upgrade_mod_savepoint(true, 2023032900, 'customgroups');
+    }
+
+    if ($oldversion < 2026122000) {
+        mod_customgroups_upgrade_remove_unenrolled_users();
+        upgrade_mod_savepoint(true, 2026122000, 'customgroups');
     }
 
     return true;

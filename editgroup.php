@@ -85,7 +85,9 @@ if ($group && $action == 'remove') {
     }
     if ($form->is_submitted()) {
         $redirecturl = new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id]);
-        customgroups_deletegroup($modulecontext, $group->id);
+        customgroups_runwhileactive($moduleinstance->id, function () use ($group, $modulecontext) {
+            customgroups_deletegroup($modulecontext, $group->id);
+        });
         redirect($redirecturl);
         exit;
     }
@@ -120,7 +122,13 @@ if ($group && $action == 'remove') {
     if ($form->is_submitted() && $form->is_validated()) {
         $data = $form->get_data();
         if (!$data->id) {
-            if ($newid = customgroups_creategroupfromform($moduleinstance->id, $course->id, $data, $modulecontext)) {
+            $newid = customgroups_runwhileactive($moduleinstance->id, function ($instance) use ($data, $modulecontext) {
+                if (!customgroups_cancreategroup($modulecontext, $instance->id)) {
+                    throw new \core\exception\moodle_exception('nopermissiontocreategroup', 'mod_customgroups');
+                }
+                return customgroups_creategroupfromform($instance->id, $instance->course, $data, $modulecontext);
+            });
+            if ($newid) {
                 file_save_draft_area_files(
                     $data->image,
                     $modulecontext->id,
@@ -136,7 +144,10 @@ if ($group && $action == 'remove') {
         $group->name = $data->name;
         $group->description = $data->description['text'];
         $group->descriptionformat = $data->description['format'];
-        if ($DB->update_record('customgroups_groups', $group)) {
+        $updated = customgroups_runwhileactive($moduleinstance->id, function () use ($DB, $group) {
+            return $DB->update_record('customgroups_groups', $group);
+        });
+        if ($updated) {
             \mod_customgroups\event\group_updated::createfromrecord($group, $modulecontext)->trigger();
             customgroups_deleteexistingimages($modulecontext, $group->id);
             file_save_draft_area_files(

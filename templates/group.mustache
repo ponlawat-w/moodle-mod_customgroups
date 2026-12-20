@@ -18,9 +18,17 @@
 
     Example context (json):
     {
+        "instanceid": 1,
         "actionurl": "/",
         "maxmembers": 3,
         "maxmemberspercountry": 1,
+        "sesskey": "",
+        "listparams": [
+            {
+                "name": "joinable",
+                "value": "1"
+            }
+        ],
         "group": {
             "id": 1,
             "name": "Group A",
@@ -78,6 +86,9 @@
                         <form action="{{{actionurl}}}" method="post">
                             <input type="hidden" name="action" value="leave">
                             <input type="hidden" name="id" value="{{{id}}}">
+                            <input type="hidden" name="instance" value="{{{instanceid}}}">
+                            <input type="hidden" name="sesskey" value="{{sesskey}}">
+                            {{#listparams}}<input type="hidden" name="{{name}}" value="{{value}}">{{/listparams}}
                             <button type="submit" class="btn btn-secondary">
                                 <i class="fa fa-user-minus"></i> {{#str}} leave, mod_customgroups {{/str}}
                             </button>
@@ -87,6 +98,9 @@
                         <form action="{{{actionurl}}}" method="post">
                             <input type="hidden" name="action" value="join">
                             <input type="hidden" name="id" value="{{{id}}}">
+                            <input type="hidden" name="instance" value="{{{instanceid}}}">
+                            <input type="hidden" name="sesskey" value="{{sesskey}}">
+                            {{#listparams}}<input type="hidden" name="{{name}}" value="{{value}}">{{/listparams}}
                             <button type="submit" class="btn btn-secondary">
                                 <i class="fa fa-user-plus"></i> {{#str}} join, mod_customgroups {{/str}}
                             </button>

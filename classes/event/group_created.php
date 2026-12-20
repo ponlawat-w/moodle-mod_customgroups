@@ -76,4 +76,13 @@ class group_created extends \core\event\base {
             'objectid' => $newid,
         ]);
     }
+
+    /**
+     * Get object ID mapping for backup and restore
+     *
+     * @return array
+     */
+    public static function get_objectid_mapping() {
+        return ['db' => 'customgroups_groups', 'restore' => 'customgroups_group'];
+    }
 }

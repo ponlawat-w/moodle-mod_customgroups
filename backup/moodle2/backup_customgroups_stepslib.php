@@ -87,12 +87,18 @@ class backup_customgroups_activity_structure_step extends backup_activity_struct
         $joins->add_child($join);
 
         // Define sources.
-        $group->set_source_table('customgroups_groups', ['module' => backup::VAR_PARENTID]);
+        if ($this->get_setting_value('userinfo')) {
+            $group->set_source_table('customgroups_groups', ['module' => backup::VAR_PARENTID]);
+            $join->set_source_table('customgroups_joins', ['groupid' => backup::VAR_PARENTID]);
+        }
+
+        // Define ID annotations.
+        $customgroups->annotate_ids('grouping', 'defaultgrouping');
         $group->annotate_ids('user', 'userid');
-        $join->set_source_table('customgroups_joins', ['groupid' => backup::VAR_PARENTID]);
         $join->annotate_ids('user', 'userid');
 
         // Define file annotations.
+        $customgroups->annotate_files('mod_customgroups', 'intro', null);
         $group->annotate_files('mod_customgroups', 'groupimages', 'id');
 
         // Return the root element (customgroups).

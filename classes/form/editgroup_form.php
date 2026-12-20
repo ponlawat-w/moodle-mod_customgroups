@@ -45,6 +45,13 @@ class editgroup_form extends \moodleform {
         $mform->addElement('text', 'name', get_string('groupname', 'mod_customgroups'), ['size' => 64])
             ->setValue(isset($this->_customdata['name']) ? $this->_customdata['name'] : null);
         $mform->addRule('name', get_string('required'), 'required', null, 'client');
+        $mform->addRule(
+            'name',
+            get_string('maximumchars', '', CUSTOMGROUPS_GROUPNAME_MAXLENGTH),
+            'maxlength',
+            CUSTOMGROUPS_GROUPNAME_MAXLENGTH,
+            'client'
+        );
         $mform->setType('name', PARAM_TEXT);
 
         $mform->addElement(
