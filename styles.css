@@ -64,3 +64,9 @@
     flex: 1 1 0;
     min-width: 0;
 }
+
+.mod_customgroups-filterbutton:not(.collapsed) {
+    color: var(--bs-btn-active-color);
+    background-color: var(--bs-btn-active-bg);
+    border-color: var(--bs-btn-active-border-color);
+}

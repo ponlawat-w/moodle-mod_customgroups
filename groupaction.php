@@ -31,13 +31,14 @@ if ($_SERVER['REQUEST_METHOD'] != 'POST') {
 
 $action = required_param('action', PARAM_TEXT);
 $id = required_param('id', PARAM_INT);
+$instance = required_param('instance', PARAM_INT);
 
-$group = $DB->get_record('customgroups_groups', ['id' => $id], '*', MUST_EXIST);
-$moduleinstance = $DB->get_record('customgroups', ['id' => $group->module], '*', MUST_EXIST);
+$moduleinstance = $DB->get_record('customgroups', ['id' => $instance], '*', MUST_EXIST);
 $course = $DB->get_record('course', ['id' => $moduleinstance->course], '*', MUST_EXIST);
 $cm = get_coursemodule_from_instance('customgroups', $moduleinstance->id, $course->id, false, MUST_EXIST);
 
 require_login($course, true, $cm);
+require_sesskey();
 
 if (!customgroups_isactive($moduleinstance)) {
     throw new \core\exception\moodle_exception('modulenotactive', 'mod_customgroups');
@@ -47,20 +48,20 @@ if (!customgroups_isactive($moduleinstance)) {
 $modulecontext = \core\context\module::instance($cm->id);
 require_capability('mod/customgroups:joingroup', $modulecontext);
 
-$redirecturl = new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id, 'g' => $group->id]);
+$redirecturl = new \core\url(
+    '/mod/customgroups/view.php',
+    ['instance' => $moduleinstance->id, 'g' => $id] + customgroups_getlistparams()
+);
 
 if ($action == 'join') {
-    if (!customgroups_canjoingroup($group->id, $moduleinstance, $modulecontext)) {
-        throw new \core\exception\moodle_exception('cannotjoingroup', 'mod_customgroups');
-    }
-    customgroups_joingroup($group->id, $modulecontext);
+    customgroups_joingroupifallowed($id, $moduleinstance->id, $modulecontext);
     redirect($redirecturl);
     exit;
 } else if ($action == 'leave') {
-    if (customgroups_getjoinedgroupid($moduleinstance->id) != $group->id) {
-        throw new \core\exception\moodle_exception('usernotingroup', 'mod_customgroups');
+    customgroups_leavegroupifjoined($id, $moduleinstance->id, $modulecontext);
+    if (!$DB->record_exists('customgroups_groups', ['id' => $id])) {
+        $redirecturl->remove_params('g');
     }
-    customgroups_leavegroup($group->id, $modulecontext);
     redirect($redirecturl);
     exit;
 } else {

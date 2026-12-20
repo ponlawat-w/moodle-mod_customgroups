@@ -109,7 +109,7 @@ class provider implements
      */
     public static function get_users_in_context(\core_privacy\local\request\userlist $userlist) {
         $context = $userlist->get_context();
-        if (!$context->contextlevel != CONTEXT_MODULE) {
+        if ($context->contextlevel != CONTEXT_MODULE) {
             return;
         }
         $userlist->add_from_sql(
@@ -239,40 +239,28 @@ class provider implements
 
     /**
      * Delete data of userid in a module context
+     * Groups created by the user are kept for the other members, without an owner, a description and an image
      *
      * @param \core\context\module $context
      * @param int $userid
      * @return void
      */
     private static function delete_data_for_user_in_module_context(\core\context\module $context, int $userid) {
-        global $DB;
-        /** @var \moodle_database $DB */
-        $DB;
         $coursemodule = get_coursemodule_from_id('customgroups', $context->instanceid);
         if (!$coursemodule) {
             return;
         }
-        $createdgroups = $DB->get_records(
-            'customgroups_groups',
-            ['module' => $coursemodule->instance, 'userid' => $userid],
-            null,
-            'id'
-        );
-        foreach ($createdgroups as $createdgroup) {
-            customgroups_deletegroup($context, $createdgroup->id);
-        }
-        $DB->execute(
-            <<<SQL
-                DELETE FROM {customgroups_joins}
-                WHERE id IN (
-                    SELECT cgj.id
-                    FROM {customgroups_joins} cgj
-                    JOIN {customgroups_groups} cgg ON cgg.id = cgj.groupid
-                    WHERE cgj.userid = ? AND cgg.module = ?
-                )
-            SQL,
-            [$userid, $coursemodule->instance]
-        );
+        customgroups_runlocked($coursemodule->instance, function ($instance) use ($context, $userid) {
+            global $DB;
+            foreach (customgroups_getusergroups($instance->id, $userid) as $group) {
+                $DB->delete_records('customgroups_joins', ['groupid' => $group->id, 'userid' => $userid]);
+                if ($group->userid == $userid) {
+                    customgroups_cleargroupcontent($group->id, $context);
+                    $DB->set_field('customgroups_groups', 'userid', 0, ['id' => $group->id]);
+                }
+                customgroups_deletegroupifabandoned($group->id, $context);
+            }
+        });
     }
 
     /**
@@ -300,10 +288,14 @@ class provider implements
      * @return void
      */
     public static function delete_data_for_users(\core_privacy\local\request\approved_userlist $userlist) {
+        $context = $userlist->get_context();
+        if ($context->contextlevel != CONTEXT_MODULE) {
+            return;
+        }
+        /** @var \core\context\module $context */
+        $context;
         foreach ($userlist->get_userids() as $userid) {
-            foreach ($userlist->get_context() as $context) {
-                self::delete_data_for_user_in_module_context($context, $userid);
-            }
+            self::delete_data_for_user_in_module_context($context, $userid);
         }
     }
 }

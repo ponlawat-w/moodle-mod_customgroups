@@ -78,4 +78,22 @@ class group_joined extends \core\event\base {
             'other' => ['groupid' => $record->groupid],
         ]);
     }
+
+    /**
+     * Get object ID mapping for backup and restore
+     *
+     * @return array
+     */
+    public static function get_objectid_mapping() {
+        return ['db' => 'customgroups_joins', 'restore' => 'customgroups_join'];
+    }
+
+    /**
+     * Get mapping of other data for backup and restore
+     *
+     * @return array
+     */
+    public static function get_other_mapping() {
+        return ['groupid' => ['db' => 'customgroups_groups', 'restore' => 'customgroups_group']];
+    }
 }

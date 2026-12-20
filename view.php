@@ -33,9 +33,11 @@ $instance = optional_param('instance', 0, PARAM_INT);
 
 $groupid = optional_param('g', null, PARAM_INT);
 
-// Groups list pagination.
-$page = optional_param('page', 0, PARAM_INT);
-$perpage = max(1, optional_param('perpage', 20, PARAM_INT));
+// Groups list filters and pagination.
+$listparams = customgroups_getlistparams();
+$search = $listparams['search'] ?? '';
+$page = $listparams['page'] ?? 0;
+$perpage = $listparams['perpage'] ?? CUSTOMGROUPS_DEFAULT_PERPAGE;
 
 if ($id) {
     $cm = get_coursemodule_from_id('customgroups', $id, 0, false, MUST_EXIST);
@@ -67,7 +69,7 @@ $active = customgroups_isactive($moduleinstance);
 $PAGE->set_url('/mod/customgroups/view.php', array_merge(
     ['id' => $cm->id],
     is_null($groupid) ? [] : ['g' => $groupid],
-    $page ? ['page' => $page] : []
+    $listparams
 ));
 $PAGE->set_title(format_string($moduleinstance->name));
 $PAGE->set_heading(format_string($course->fullname));
@@ -76,8 +78,10 @@ $PAGE->set_context($modulecontext);
 $data = [];
 $data['active'] = $active;
 $data['groupview'] = !is_null($groupid);
+$data['instanceid'] = $moduleinstance->id;
 $data['actionurl'] = new \core\url('/mod/customgroups/groupaction.php');
-$data['groupurl'] = new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id]);
+$data['groupurl'] = new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id] + $listparams);
+$data['sesskey'] = sesskey();
 $data['applied'] = $moduleinstance->applied;
 $data['minmembers'] = $moduleinstance->minmembers;
 $data['maxmembers'] = $moduleinstance->maxmembers;
@@ -92,48 +96,16 @@ $data['applygroupsurl'] = new \core\url('/mod/customgroups/applygroups.php', ['i
 $data['viewgroupurl'] = $moduleinstance->applied ? new \core\url('/group/index.php', ['id' => $course->id]) : null;
 
 if (is_null($groupid)) {
-    $totalcount = $DB->count_records('customgroups_groups', ['module' => $moduleinstance->id]);
     $joinedgroupid = customgroups_getjoinedgroupid($moduleinstance->id);
     $canjoin = $active && has_capability('mod/customgroups:joingroup', $modulecontext);
-    $params = ['module' => $moduleinstance->id];
-    $countryjoinsql = '';
-    $countrycountsql = '0';
-    if ($moduleinstance->maxmemberspercountry) {
-        $countryjoinsql = 'LEFT JOIN {user} u ON j.userid = u.id AND u.country = :country';
-        $countrycountsql = 'COUNT(u.id)';
-        $params['country'] = $USER->country;
-    }
-    // Joined group comes first; otherwise joinable groups come first, under the same conditions as customgroups_canjoingroup.
-    $sortgroupsql = '0';
-    if ($joinedgroupid) {
-        $sortgroupsql = 'CASE WHEN g.id = :joinedgroupid THEN 0 ELSE 1 END';
-        $params['joinedgroupid'] = $joinedgroupid;
-    } else if ($canjoin) {
-        $joinableconditions = [];
-        if ($moduleinstance->maxmembers) {
-            $joinableconditions[] = 'COUNT(j.id) < :maxmembers';
-            $params['maxmembers'] = $moduleinstance->maxmembers;
-        }
-        if ($moduleinstance->maxmemberspercountry) {
-            $joinableconditions[] = "{$countrycountsql} < :maxmemberspercountry";
-            $params['maxmemberspercountry'] = $moduleinstance->maxmemberspercountry;
-        }
-        if ($joinableconditions) {
-            $sortgroupsql = 'CASE WHEN ' . implode(' AND ', $joinableconditions) . ' THEN 0 ELSE 1 END';
-        }
-    }
-    $groups = $DB->get_records_sql(
-        <<<SQL
-            SELECT g.id, g.name, COUNT(j.id) joinscount, {$countrycountsql} countrycount
-            FROM {customgroups_groups} g
-                LEFT JOIN {customgroups_joins} j ON j.groupid = g.id
-                {$countryjoinsql}
-            WHERE g.module = :module
-            GROUP BY g.id, g.name
-            ORDER BY {$sortgroupsql}, COUNT(j.id) ASC, g.name ASC, g.id ASC
-        SQL,
-        $params,
-        $page * $perpage,
+    $filters = customgroups_getfilters($moduleinstance, $canjoin, $joinedgroupid, $listparams);
+    [$groups, $totalcount] = customgroups_getgroupslist(
+        $moduleinstance,
+        $canjoin,
+        $joinedgroupid,
+        $filters,
+        $search,
+        $page,
         $perpage
     );
     /** @var \core\context\module $modulecontext */
@@ -143,7 +115,10 @@ if (is_null($groupid)) {
     foreach ($groups as $group) {
         $data['groups'][] = [
             'name' => $group->name,
-            'viewurl' => new \core\url('/mod/customgroups/view.php', ['instance' => $moduleinstance->id, 'g' => $group->id]),
+            'viewurl' => new \core\url(
+                '/mod/customgroups/view.php',
+                ['instance' => $moduleinstance->id, 'g' => $group->id] + $listparams
+            ),
             'image' => $imageurls[$group->id] ?? null,
             'status' => customgroups_getgroupstatus(
                 $group->id,
@@ -156,12 +131,26 @@ if (is_null($groupid)) {
             'details' => customgroups_getgroupdetails($moduleinstance, $joinedgroupid, $group->joinscount, $group->countrycount),
         ];
     }
+    $listurl = new \core\url('/mod/customgroups/view.php', ['id' => $cm->id] + $listparams);
+    $listurl->remove_params('page');
+    $clearurl = new \core\url($listurl);
+    $clearurl->remove_params(['search', ...array_keys($filters)]);
+    $data['filter'] = [
+        'actionurl' => $clearurl->out_omit_querystring(),
+        'clearurl' => $clearurl,
+        'expanded' => $search !== '' || in_array(true, array_column($filters, 'checked'), true),
+        'params' => $clearurl->export_params_for_template(),
+        'search' => $search,
+        'filters' => array_values($filters),
+    ];
     $data['hasgroups'] = $totalcount > 0;
+    $data['hasnomatches'] = !$totalcount
+        && $DB->record_exists('customgroups_groups', ['module' => $moduleinstance->id]);
     $data['pagingbar'] = $OUTPUT->paging_bar(
         $totalcount,
         $page,
         $perpage,
-        new \core\url('/mod/customgroups/view.php', ['id' => $cm->id, 'perpage' => $perpage])
+        $listurl
     );
 } else {
     $group = $DB->get_record('customgroups_groups', ['id' => $groupid, 'module' => $moduleinstance->id]);
@@ -169,21 +158,21 @@ if (is_null($groupid)) {
         throw new \core\exception\moodle_exception('groupnotfound', 'mod_customgroups');
     }
     $joinedgroupid = customgroups_getjoinedgroupid($moduleinstance->id);
-    $joins = $DB->get_records('customgroups_joins', ['groupid' => $group->id]);
+    $members = customgroups_getmembers($group->id);
     $users = [];
-    foreach ($joins as $join) {
+    foreach ($members as $member) {
         $users[] = [
-            'url' => new \core\url('/user/view.php', ['id' => $join->userid, 'course' => $course->id]),
-            'name' => fullname($DB->get_record('user', ['id' => $join->userid], '*', MUST_EXIST)),
-            'owner' => $join->userid == $group->userid,
+            'url' => new \core\url('/user/view.php', ['id' => $member->userid, 'course' => $course->id]),
+            'name' => fullname($member),
+            'owner' => $member->userid == $group->userid,
         ];
     }
-    $joinscount = count($joins);
+    $joinscount = count($members);
     $countries = null;
     $countpercountries = [];
     if ($moduleinstance->maxmemberspercountry) {
         $countries = [];
-        $countpercountries = customgroups_getmemberscountbycountry($group->id);
+        $countpercountries = customgroups_getmemberscountbycountry($members);
         foreach ($countpercountries as $country => $count) {
             $countries[] = [
                 'name' => customgroups_getcountryname($country),
@@ -221,6 +210,7 @@ if (is_null($groupid)) {
     }
     /** @var \core\context\module $modulecontext */
     $modulecontext;
+    $data['listparams'] = (new \core\url('/mod/customgroups/view.php', $listparams))->export_params_for_template();
     $data['group'] = [
         'id' => $group->id,
         'name' => $group->name,

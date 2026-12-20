@@ -52,7 +52,8 @@ class restore_customgroups_activity_task extends restore_activity_task {
      */
     public static function define_decode_contents() {
         return [
-            new restore_decode_content('customgroups_groups', ['description'], 'group'),
+            new restore_decode_content('customgroups', ['intro'], 'customgroups'),
+            new restore_decode_content('customgroups_groups', ['description'], 'customgroups_group'),
         ];
     }
 
@@ -75,13 +76,13 @@ class restore_customgroups_activity_task extends restore_activity_task {
             ),
             new restore_decode_rule(
                 'CUSTOMGROUPVIEWBYIDANDG',
-                '/mod/customgroups/view.php?id=$1&g=$2',
-                ['course_module', 'group']
+                '/mod/customgroups/view.php?id=$1&amp;g=$2',
+                ['course_module', 'customgroups_group']
             ),
             new restore_decode_rule(
                 'CUSTOMGROUPVIEWBYINSTANCEANDG',
-                '/mod/customgroups/view.php?instance=$1&g=$2',
-                ['customgroups', 'group']
+                '/mod/customgroups/view.php?instance=$1&amp;g=$2',
+                ['customgroups', 'customgroups_group']
             ),
         ];
     }

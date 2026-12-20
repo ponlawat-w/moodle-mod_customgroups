@@ -6,11 +6,11 @@ jobs:
   matrix-test:
     name: ${{ matrix.moodle-branch }} on PHP${{ matrix.php }} with ${{ matrix.database }}
 
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     services:
       mysql:
-        image: ${{ (matrix.database == 'mysqli' && 'mysql') || '' }}
+        image: ${{ (matrix.database == 'mysqli' && 'mysql:8.4') || '' }}
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: true
           MYSQL_CHARACTER_SET_SERVER: utf8mb4
@@ -19,7 +19,7 @@ jobs:
           - 3306:3306
         options: ${{ (matrix.database == 'mysqli' && '--health-cmd="mysqladmin ping" --health-interval 10s --health-timeout 5s --health-retries 3') || '-e SKIP=1' }}
       postgres:
-        image: ${{ (matrix.database == 'pgsql' && 'postgres') || '' }}
+        image: ${{ (matrix.database == 'pgsql' && 'postgres:17') || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -37,10 +37,28 @@ jobs:
           - moodle-branch: MOODLE_500_STABLE
             php: 8.4
             database: pgsql
+          - moodle-branch: MOODLE_501_STABLE
+            php: 8.4
+            database: mysqli
+          - moodle-branch: MOODLE_501_STABLE
+            php: 8.4
+            database: pgsql
+          - moodle-branch: MOODLE_502_STABLE
+            php: 8.4
+            database: mysqli
+          - moodle-branch: MOODLE_502_STABLE
+            php: 8.4
+            database: pgsql
+          - moodle-branch: MOODLE_503_STABLE
+            php: 8.4
+            database: mysqli
+          - moodle-branch: MOODLE_503_STABLE
+            php: 8.4
+            database: pgsql
 
     steps:
       - name: Check out repository code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: plugin
 
@@ -102,9 +120,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: moodle-plugin-ci grunt --max-lint-warnings 0
 
-      # - name: PHPUnit tests
-      #   if: ${{ !cancelled() }}
-      #   run: moodle-plugin-ci phpunit --fail-on-warning
+      - name: PHPUnit tests
+        if: ${{ !cancelled() }}
+        run: moodle-plugin-ci phpunit --fail-on-warning
 
       # - name: Behat features
       #   id: behat
